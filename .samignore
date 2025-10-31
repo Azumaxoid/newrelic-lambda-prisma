@@ -1,0 +1,36 @@
+# Exclude source files
+src/
+test/
+tests/
+*.test.ts
+*.spec.ts
+
+# Exclude development files
+.git/
+.github/
+.vscode/
+node_modules/
+.env*
+*.local
+
+# Exclude TypeScript and build config
+tsconfig.json
+vite.config.ts
+.prettierrc
+.eslintrc*
+
+# Exclude documentation
+README.md
+*.md
+docs/
+
+# Exclude SAM artifacts
+.aws-sam/
+samconfig.toml
+template.yaml
+
+# Keep only dist and prisma
+!dist/
+!prisma/
+!node_modules/.prisma/
+!node_modules/@prisma/

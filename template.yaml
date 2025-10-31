@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Handson Registration Data Collector
+  AWS Lambda function for collecting handson registration data with Prisma and New Relic
+
+# Global configuration for all resources
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: nodejs22.x
+    Environment:
+      Variables:
+        NODE_ENV: production
+        LOG_LEVEL: info
+
+Parameters:
+  DatabaseUrl:
+    Type: String
+    Description: Database connection URL (MySQL)
+    NoEcho: true
+    Default: 'URL'
+
+  NewRelicLicenseKey:
+    Type: String
+    Description: New Relic license key
+    NoEcho: true
+
+  NewRelicAppName:
+    Type: String
+    Description: New Relic application name
+    Default: handson-registration-collector
+
+  VpcSecurityGroupIds:
+    Type: CommaDelimitedList
+    Description: VPC Security Group IDs (optional)
+    Default: 'sg-04dd3edc03db91aa8'
+
+  VpcSubnetIds:
+    Type: CommaDelimitedList
+    Description: VPC Subnet IDs (optional)
+    Default: 'subnet-0608545295e847344,subnet-04f4298eeace0ee4a'
+
+Conditions:
+  HasVpcConfig: !Not [!Equals [!Join ['', !Ref VpcSubnetIds], '']]
+
+Resources:
+  # Lambda execution role
+  HandsonRegistrationCollectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: HandsonRegistrationCollectorPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/*'
+
+  # Lambda function
+  HandsonRegistrationCollectorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: handson-registration-collector
+      CodeUri: .lambda-package/
+      Handler: newrelic-lambda-wrapper.handler
+      Role: !GetAtt HandsonRegistrationCollectorRole.Arn
+      Environment:
+        Variables:
+          DATABASE_URL: !Ref DatabaseUrl
+          NEW_RELIC_LICENSE_KEY: !Ref NewRelicLicenseKey
+          NEW_RELIC_APP_NAME: !Ref NewRelicAppName
+          NEW_RELIC_ACCOUNT_ID: '3873151'
+          NEW_RELIC_LAMBDA_HANDLER: dist/handlers/index.handler
+          NEW_RELIC_LAMBDA_EXTENSION_ENABLED: 'true'
+          NEW_RELIC_EXTENSION_SEND_FUNCTION_LOGS: 'true'
+          NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: 'true'
+          NEW_RELIC_NATIVE_METRICS_ENABLED: 'true'
+          NEW_RELIC_LOG_LEVEL: 'info'
+          NODE_OPTIONS: '--require /var/task/dist/o11y/instrumentation.js'
+      Layers:
+        # New Relic Layer for Node.js 22.x - Slim version
+        - arn:aws:lambda:ap-northeast-1:451483290750:layer:NewRelicNodeJS22X-slim:12
+      VpcConfig:
+        SecurityGroupIds: !Ref VpcSecurityGroupIds
+        SubnetIds: !Ref VpcSubnetIds
+      Events:
+        # API Gateway GET /registrations
+        GetRegistrations:
+          Type: Api
+          Properties:
+            Path: /registrations
+            Method: GET
+        # API Gateway GET /registrations/{id}
+        GetRegistrationById:
+          Type: Api
+          Properties:
+            Path: /registrations/{id}
+            Method: GET
+      Tags:
+        Application: handson-registration-collector
+        Environment: production
+        ManagedBy: SAM
+
+Outputs:
+  HandsonRegistrationCollectorFunction:
+    Description: Handson Registration Collector Lambda Function ARN
+    Value: !GetAtt HandsonRegistrationCollectorFunction.Arn
+
+  HandsonRegistrationCollectorFunctionIamRole:
+    Description: IAM Role for Lambda function
+    Value: !GetAtt HandsonRegistrationCollectorRole.Arn
+
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod'
